@@ -1,0 +1,28 @@
+# Supabase bu dosyada YOK: `supabase start` ile ayrı çalışır (host üzerinde).
+services:
+  redis:
+    image: redis:7-alpine
+    ports: ["6379:6379"]
+
+  backend:
+    build: ./backend
+    env_file: .env
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      DATABASE_URL: postgresql+psycopg://postgres:postgres@host.docker.internal:54322/postgres
+      SUPABASE_URL: http://host.docker.internal:54321
+    extra_hosts: ["host.docker.internal:host-gateway"]  # Linux için gerekli
+    volumes: ["./backend:/app"]
+    ports: ["8000:8000"]
+    depends_on: [redis]
+
+  worker:
+    build: ./backend
+    command: celery -A app.workers.celery_app worker --loglevel=info
+    env_file: .env
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      DATABASE_URL: postgresql+psycopg://postgres:postgres@host.docker.internal:54322/postgres
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    volumes: ["./backend:/app"]
+    depends_on: [redis]
