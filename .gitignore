@@ -1,9 +1,66 @@
+# --- Hassas Ortam Değişkenleri (Secrets) ---
 .env
-.venv/
+.env.*
+!.env.example
+*.env
+
+# --- Supabase Yerel Geçici Dosyaları ve Şifreleri ---
+supabase/.temp/
+supabase/.branches/
+
+# --- Python / FastAPI / Celery ---
 __pycache__/
-*.pyc
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
+
+# Sanal Ortamlar (Virtual Environments)
+.venv/
+venv/
+ENV/
+env/
+
+# Test ve Kapsam (Coverage) Raporları
+.pytest_cache/
+.coverage
+htmlcov/
+.tox/
+.nox/
+
+# --- Frontend (Node / React / Next.js / Vite ihtimaline karşı) ---
 node_modules/
 .next/
-.ruff_cache/
-.pytest_cache/
-supabase/.temp/
+out/
+dist/
+build/
+.vite/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# --- IDE ve İşletim Sistemi Dosyaları ---
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+.claude/
+.claudeignore
