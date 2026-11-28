@@ -1,6 +1,7 @@
 # CV Ranker: Proje İlerleme Dosyası
 
-> Son güncelleme: 25 Kasım 2026 Durum: **Planlama tamamlandı, kodlamaya başlanmadı**
+> Son güncelleme: 27 Kasım 2026
+> Durum: **Aşama 1: şema ve migration yazıldı, yerelde uygulanıp doğrulanacak**
 
 ---
 
@@ -46,7 +47,7 @@ Her puanın yanında "neden bu puanı aldı" açıklaması bulunacak.
 |---|---|---|
 |Backend|Python + FastAPI|Kullanıcı seçimi|
 |Frontend|Next.js + Tailwind + shadcn/ui|Kullanıcı seçimi|
-|Veritabanı|Supabase (PostgreSQL)|Kullanıcı seçimi|
+|Veritabanı|Supabase (PostgreSQL)|Önce yerel Supabase CLI ile, sonra bulut projesine taşınabilir|
 |Vektör arama|pgvector (Supabase içinde)|Ek servis gerekmez|
 |Kimlik doğrulama|Supabase Auth||
 |Dosya depolama|Supabase Storage|CV dosyaları burada|
@@ -88,7 +89,7 @@ cv-ranker/
 ├── backend/
 │   ├── app/
 │   │   ├── api/          # FastAPI route'ları
-│   │   ├── core/         # ayarlar, güvenlik
+│   │   ├── core/         # ayarlar, veritabanı bağlantısı
 │   │   ├── models/       # SQLAlchemy modelleri
 │   │   ├── services/     # parser, masking, scoring, embedding
 │   │   ├── workers/      # Celery görevleri
@@ -97,6 +98,7 @@ cv-ranker/
 │   └── alembic/
 ├── frontend/             # Next.js
 ├── eval/                 # değerlendirme betikleri + sentetik CV'ler
+├── supabase/             # yerel Supabase ayarları (supabase init)
 ├── docker-compose.yml
 ├── progress.md
 └── README.md
@@ -128,6 +130,8 @@ cv-ranker/
 
 ## 9. Geliştirme Ortamı
 
+**İşletim sistemi:** Pop!_OS (Linux). WSL2 gerekmez, Docker doğrudan çalışır.
+
 **IDE: VS Code** (Python + Next.js tek pencerede, ücretsiz). Yanına Claude Code eklenebilir.
 
 **VS Code eklentileri:**
@@ -140,15 +144,13 @@ cv-ranker/
 
 **IDE dışında kurulacak araçlar:**
 
-|Araç|Amaç|
-|---|---|
-|Git|Sürüm kontrolü|
-|Python 3.12 + uv|Backend ve bağımlılık yönetimi|
-|Node.js 20 LTS + pnpm|Next.js|
-|Docker Desktop|Redis, backend ve worker|
-|Supabase CLI|Yerel Supabase ve migration'lar|
-
-> İşletim sistemi Linux olduğu için WSL2 gerekmez; Docker Engine ve araçlar doğrudan paket yöneticisiyle kurulabilir.
+|Araç|Amaç|Durum|
+|---|---|---|
+|Git|Sürüm kontrolü|Kurulu, depo başlatıldı|
+|Docker Engine + Compose|Redis, backend ve worker|Kuruldu (apt deposu ile)|
+|Supabase CLI|Yerel Supabase ve migration'lar|Kuruldu, `supabase start` çalışıyor|
+|Python 3.12 + uv|Backend ve bağımlılık yönetimi|Backend şimdilik Docker içinde çalışıyor, yerel kurulum gerektiğinde|
+|Node.js 20 LTS + pnpm|Next.js|Frontend aşamasında kurulacak|
 
 ---
 
@@ -160,15 +162,23 @@ cv-ranker/
 - [x] Puanlama yaklaşımı belirlendi
 - [x] Teknoloji yığını kesinleşti
 - [x] IDE seçildi (VS Code)
-- [x] İşletim sistemi: **Linux** (WSL2 gerekmez, Docker doğrudan çalışır)
-- [ ] Geliştirme araçları kurulacak (Git, Python + uv, Node + pnpm, Docker, Supabase CLI)
-- [ ] Supabase hesabı/projesi hazırlanacak (ya da yerelde Supabase CLI ile başlanacak)
-- [ ] Anthropic API anahtarı alınacak
-- [ ] GitHub deposu oluşturulacak
+- [x] İşletim sistemi: Linux (Pop!_OS)
+- [x] Git kuruldu, `git init` yapıldı
+- [x] Docker kuruldu ve doğrulandı (`hello-world`)
+- [x] Supabase CLI kuruldu, yerel Supabase ayağa kalktı
+- [ ] Git kullanıcı adı/e-posta ayarlanacak, ilk commit atılacak
+- [ ] GitHub deposu oluşturulacak (`gh auth login`, `gh repo create`)
+- [ ] Anthropic API anahtarı alınacak (puanlama aşamasında gerekecek)
+- [ ] Python 3.12 + uv ve Node.js + pnpm kurulacak (gerektiğinde)
 
 ### Aşama 1: MVP
 
-- [ ] Repo iskeleti + Docker Compose + Supabase bağlantısı
+- [x] Repo iskeleti oluşturuldu (FastAPI, Celery taslağı, Docker Compose, `/health`)
+- [x] Yerel Supabase çalışıyor, `.env` dolduruldu
+- [x] README ve `.env.example` sadeleştirildi
+- [ ] `docker compose up -d` ile servislerin kalkması ve `curl localhost:8000/health` çıktısının `{"api":"ok","db":"ok","redis":"ok"}` olması doğrulanacak
+- [ ] İlk commit
+- [x] Veritabanı tabloları yazıldı (Alembic `0001` + pgvector + RLS), **yerelde `alembic upgrade head` ile doğrulanacak**
 - [ ] CV yükleme ve metin çıkarma (PDF/DOCX)
 - [ ] Puanlama servisi (rubrik + Pydantic)
 - [ ] Sıralı tablo arayüzü
@@ -205,29 +215,44 @@ cv-ranker/
 
 ---
 
-## 12. Açık Sorular
+## 12. Teknik Notlar ve Bilinen Konular
+
+- **Supabase anahtarları:** Yeni CLI sürümü `service_role`/`anon` yerine **Secret** (`sb_secret_...`) ve **Publishable** (`sb_publishable_...`) anahtarlarını veriyor. Backend `SUPABASE_SERVICE_KEY` için Secret'ı, frontend Publishable'ı kullanacak.
+- **Sanal ortam konumu:** Docker imajında `.venv` `/opt/venv` içinde tutuluyor. `./backend` klasörü `/app` üzerine bağlandığı için `/app/.venv` kullanılsaydı eziliyordu.
+- **Docker'dan Supabase'e erişim:** Konteynerler yerel Supabase'e `host.docker.internal` üzerinden bağlanıyor (Linux için `extra_hosts: host-gateway` gerekli).
+- **Celery uyarısı:** Worker root olarak çalıştığı için güvenlik uyarısı veriyor. Geliştirmede zararsız, canlıya çıkarken root olmayan kullanıcıya geçilecek.
+- **Celery concurrency:** Varsayılan 20 süreç geliştirme için fazla. `--concurrency=2` ile sınırlanacak.
+- **Ağ güvenliği:** Yerel Supabase servisleri `0.0.0.0`'a bağlanıyor. Ortak ağlarda `supabase stop` ile kapatılmalı.
+
+---
+
+## 13. Açık Sorular
 
 1. ~~İşletim sistemi~~ → Linux (netleşti)
-2. Supabase hesabı hazır mı, yoksa önce yerelde Supabase CLI ile mi başlanacak?
+2. ~~Supabase hesabı mı, yerel mi?~~ → Önce yerel Supabase CLI (netleşti)
 3. Python ve TypeScript deneyim seviyesi nedir? (kod açıklamalarının detayı buna göre ayarlanacak)
 
 ---
 
-## 13. Sıradaki Adım
+## 14. Sıradaki Adım
 
-**Aşama 1, adım 1:** Repo iskeleti, Docker Compose ve Supabase bağlantısını kurmak.
+1. `curl localhost:8000/health` çıktısını doğrulamak, ilk commit'i atmak, GitHub deposunu oluşturmak.
+2. `docker compose exec backend alembic upgrade head` ile migration'ı uygulamak ve tabloları doğrulamak.
+3. **Aşama 1, adım 3:** CV yükleme (Supabase Storage) ve PDF/DOCX metin çıkarma servisi.
 
 ---
 
 ## Karar Günlüğü
 
-| Karar           | Seçim                    | Gerekçe                                                  |
-| --------------- | ------------------------ | -------------------------------------------------------- |
-| Backend         | Python + FastAPI         | AI ve belge işleme kütüphaneleri için en uygun ekosistem |
-| Frontend        | Next.js                  | Kullanıcı tercihi                                        |
-| Veritabanı      | Supabase                 | Postgres, pgvector, Auth ve Storage tek serviste         |
-| OCR             | Claude PDF/görsel girişi | Ek kurulum yok, Türkçe karakterlerde daha başarılı       |
-| Embedding       | multilingual-e5 (yerel)  | Türkçe destek, ücretsiz, veri dışarı çıkmaz              |
-| Kuyruk          | Celery + Redis           | Toplu işleme için                                        |
-| İşletim sistemi | Linux                    | Geliştirme doğrudan yerelde, WSL2 gerekmez               |
-| IDE             | VS Code                  | İki dili de iyi destekler, ücretsiz, yaygın              |
+| Karar | Seçim | Gerekçe |
+| --- | --- | --- |
+| Backend | Python + FastAPI | AI ve belge işleme kütüphaneleri için en uygun ekosistem |
+| Frontend | Next.js | Kullanıcı tercihi |
+| Veritabanı | Supabase | Postgres, pgvector, Auth ve Storage tek serviste |
+| Supabase kurulumu | Yerel CLI ile başla | Hesap ve internet bağımlılığı olmadan geliştirme, sonra buluta taşınabilir |
+| OCR | Claude PDF/görsel girişi | Ek kurulum yok, Türkçe karakterlerde daha başarılı |
+| Embedding | multilingual-e5 (yerel) | Türkçe destek, ücretsiz, veri dışarı çıkmaz |
+| Kuyruk | Celery + Redis | Toplu işleme için |
+| İşletim sistemi | Linux (Pop!_OS) | Geliştirme doğrudan yerelde, WSL2 gerekmez |
+| IDE | VS Code | İki dili de iyi destekler, ücretsiz, yaygın |
+| Backend çalıştırma | Docker Compose içinde | Backend, worker ve Redis tek komutla kalkar, ortam farkı olmaz |
