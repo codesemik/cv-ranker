@@ -1,7 +1,7 @@
 # CV Ranker: Proje İlerleme Dosyası
 
-> Son güncelleme: 27 Kasım 2026
-> Durum: **Aşama 1: şema ve migration yazıldı, yerelde uygulanıp doğrulanacak**
+> Son güncelleme: 3 Aralık 2026
+> Durum: **Aşama 4 portfolyo hazırlığı sürüyor. Sentetik tek-CV API uçtan uca akışı, silme/bilgilendirme ve arayüz doğrulandı; çoklu örnek karşılaştırması ve dağıtım adımları bekliyor.**
 
 ---
 
@@ -33,9 +33,9 @@ Tek bir "0-100 puan ver" prompt'u tutarsız sonuç verir. Bunun yerine üç katm
 
 |Katman|Yöntem|Amaç|
 |---|---|---|
-|1|**Sert filtreler** (kural bazlı)|Zorunlu şartı sağlamayanları ele (ör. "en az 3 yıl Python")|
-|2|**Embedding benzerliği**|İlan ile CV arasındaki anlamsal yakınlıkla hızlı ve ucuz ön sıralama|
-|3|**LLM rubrik puanlaması**|Her kriter için ayrı puan (ör. 0-5) ve kısa gerekçe; çıktı JSON, **toplam puanı kod hesaplar**|
+|1|**LLM rubrik puanlaması**|Her kriter için ayrı puan (0-5) ve kısa gerekçe; çıktı JSON, **toplam puanı kod hesaplar**|
+|2|**Sert filtre** (kod eşiği, puanlama sonrası)|Zorunlu kriterde 3/5 altındaki adayı sıralamadan çıkar|
+|3|**Embedding benzerliği**|İlan ile CV arasındaki anlamsal yakınlıkla puanlama kuyruğunu önceliklendirme|
 
 Her puanın yanında "neden bu puanı aldı" açıklaması bulunacak.
 
@@ -54,11 +54,11 @@ Her puanın yanında "neden bu puanı aldı" açıklaması bulunacak.
 |ORM / migration|SQLAlchemy + Alembic||
 |Arka plan işleri|Celery + Redis|800 CV'yi paralel ve hata toleranslı işlemek için|
 |CV metin çıkarma|PyMuPDF + python-docx||
-|Taranmış CV (OCR)|Claude PDF/görsel girişi|Tesseract kurulumu gerekmez|
-|LLM|Claude Haiku (bilgi çıkarma) + Sonnet (puanlama)|Maliyet/kalite dengesi|
+|Taranmış CV (OCR)|Gemini PDF/görsel girişi|Tesseract kurulumu gerekmez|
+|LLM|Google Gemini (`google-genai`, Interactions API; varsayılan `gemini-3.5-flash-lite`)|Kullanıcı tercihi; JSON şemasına zorlanmış çıktı, düşük maliyet|
 |Embedding|multilingual-e5 (sentence-transformers)|Türkçe destekli, yerelde çalışır, veri dışarı çıkmaz|
 |Yapılandırılmış çıktı|Pydantic|Puanlama JSON'u doğrulanır|
-|PII maskeleme|Presidio + özel Türkçe regex|TC kimlik no, telefon, e-posta, isim|
+|PII maskeleme|spaCy `xx_ent_wiki_sm` + Türkçe regex|TC kimlik no, telefon, e-posta, kişi adı; en iyi çaba, tam anonimleştirme garantisi yok|
 |Paketleme|Docker Compose|Backend, worker, Redis tek komutla kalkar|
 |Canlı demo|Vercel (frontend) + Railway/Render (backend)|Ücretsiz katmanlar|
 |Test|pytest + Playwright|Birkaç uçtan uca test|
@@ -73,8 +73,9 @@ Next.js ──► FastAPI ──► Supabase Storage (CV dosyası)
                 │
                 └──► Redis kuyruğu ──► Celery worker
                                           │
-                       metin çıkar → PII maskele → bilgi çıkar (Haiku)
-                       → embedding → rubrik puanlama (Sonnet)
+                       metin çıkar → taranmış PDF ise Gemini OCR
+                       → yerel E5 embedding → Gemini rubrik puanlama
+                       → zorunlu kriter eşiği
                                           │
                                           ▼
                               Supabase Postgres (puan + gerekçe)
@@ -97,7 +98,8 @@ cv-ranker/
 │   ├── tests/
 │   └── alembic/
 ├── frontend/             # Next.js
-├── eval/                 # değerlendirme betikleri + sentetik CV'ler
+├── eval/                 # Spearman değerlendirme aracı + sentetik CV seti
+├── docs/                 # canlı demo dağıtım hazırlıkları
 ├── supabase/             # yerel Supabase ayarları (supabase init)
 ├── docker-compose.yml
 ├── progress.md
@@ -113,7 +115,7 @@ cv-ranker/
 |`jobs`|İlan, kriterler ve ağırlıklar|
 |`candidates`|CV dosya yolu, ham metin, maskelenmiş metin, çıkarılan yapılandırılmış veri, embedding|
 |`scores`|Aday, ilan, kriter bazlı puanlar, toplam puan, gerekçe|
-|`processing_runs`|Toplu yükleme durumu (kaç CV bitti, kaç hata aldı)|
+|`processing_runs`|Toplu yükleme ve puanlama işleri (kaç CV bitti, kaç hata aldı)|
 
 **Güvenlik:** Supabase Row Level Security (RLS) açılacak; her İK uzmanı yalnızca kendi CV'lerini görecek.
 
@@ -121,10 +123,25 @@ cv-ranker/
 
 ## 8. Etik ve Hukuk
 
-- [ ] **KVKK/GDPR:** Veri saklama süresi, silme ve açık rıza mekanizması README'de ele alınacak.
-- [ ] **Önyargı azaltma:** Puanlamadan önce isim, fotoğraf, cinsiyet, yaş, medeni durum gibi alanlar maskelenecek.
-- [ ] **İnsan kontrolü:** Sistem sıralama önerir, karar vermez. (AB AI Yasası işe alım sistemlerini "yüksek riskli" sayar.)
-- [ ] **Açıklanabilirlik:** Her puanın gerekçesi gösterilecek.
+- [x] **Gizlilik ilkeleri ve sınırlar:** README'de amaçla sınırlılık, saklama/silme açığı, OCR aktarımı ve gerçek CV kullanım sınırları belgelendi; hukuki uygunluk iddiası yok.
+- [x] **PII azaltma:** Puanlama ve embedding öncesi isim/iletişim maskesi uygulanıyor; hatalı/eksik algılama sınırı açıklanıyor.
+- [x] **İnsan kontrolü:** Sistem sıralama önerir ve gerekçe verir; zorunlu kriter filtresinin etkisi README'de belirtilir.
+- [x] **Açıklanabilirlik:** Kriter puanları ve gerekçeleri arayüzde/CSV'de gösterilir.
+
+---
+
+## 8b. Geliştirici Profili ve Anlatım Düzeyi
+
+- **Python:** iyi seviyede. Backend kodu yorumlarla ama gereksiz açıklama olmadan yazılır.
+- **TypeScript / JavaScript:** hiç yok. Frontend'e geçince şu kurallar geçerli:
+  - Her yeni kavram (tip, `async/await`, React bileşeni, `useState`, JSX) Python karşılığıyla anlatılır.
+  - Kod küçük parçalar halinde verilir, her parçanın ne yaptığı açıklanır.
+  - **TypeScript'i azaltmak için:** API tipleri FastAPI'nin OpenAPI şemasından otomatik üretilir (`openapi-typescript`), elle tip yazılmaz.
+  - Arayüz bileşenleri shadcn/ui'den hazır alınır, sıfırdan tasarlanmaz.
+  - İlk arayüz bilerek minimal tutulur: ilan formu, CV yükleme, sıralı tablo. Süsleme sonraya kalır.
+  - Backend tamamen çalışmadan frontend'e başlanmaz; arayüz o zamana kadar `/docs` (Swagger) sayfasıyla test edilir.
+- Frontend, kullanıcının isteğiyle backend tamamen bitmeden başlatıldı (Swagger'daki dosya yükleme alanı kafa karıştırıcıydı). Kural değişmedi: her adımda küçük, açıklamalı parçalar.
+- Paket yöneticisi: kurulum adımını azaltmak için pnpm yerine **npm** (Node ile birlikte gelir).
 
 ---
 
@@ -150,7 +167,7 @@ cv-ranker/
 |Docker Engine + Compose|Redis, backend ve worker|Kuruldu (apt deposu ile)|
 |Supabase CLI|Yerel Supabase ve migration'lar|Kuruldu, `supabase start` çalışıyor|
 |Python 3.12 + uv|Backend ve bağımlılık yönetimi|Backend şimdilik Docker içinde çalışıyor, yerel kurulum gerektiğinde|
-|Node.js 20 LTS + pnpm|Next.js|Frontend aşamasında kurulacak|
+|Node.js 20 LTS + npm|Next.js|Frontend çalıştırmak için kurulacak (npm Node ile gelir)|
 
 ---
 
@@ -166,46 +183,59 @@ cv-ranker/
 - [x] Git kuruldu, `git init` yapıldı
 - [x] Docker kuruldu ve doğrulandı (`hello-world`)
 - [x] Supabase CLI kuruldu, yerel Supabase ayağa kalktı
-- [ ] Git kullanıcı adı/e-posta ayarlanacak, ilk commit atılacak
-- [ ] GitHub deposu oluşturulacak (`gh auth login`, `gh repo create`)
-- [ ] Anthropic API anahtarı alınacak (puanlama aşamasında gerekecek)
-- [ ] Python 3.12 + uv ve Node.js + pnpm kurulacak (gerektiğinde)
+- [X] Git kullanıcı adı/e-posta ayarlanacak, ilk commit atılacak
+- [X] GitHub deposu oluşturulacak (`gh auth login`, `gh repo create`)
+- [x] Gemini API anahtarı alındı, `.env` içine yazıldı
+- [x] Node.js + npm kuruldu (frontend `npm run dev` ile çalışıyor); backend Docker içinde, yerel Python/uv gerekmedi
 
 ### Aşama 1: MVP
 
 - [x] Repo iskeleti oluşturuldu (FastAPI, Celery taslağı, Docker Compose, `/health`)
 - [x] Yerel Supabase çalışıyor, `.env` dolduruldu
 - [x] README ve `.env.example` sadeleştirildi
-- [ ] `docker compose up -d` ile servislerin kalkması ve `curl localhost:8000/health` çıktısının `{"api":"ok","db":"ok","redis":"ok"}` olması doğrulanacak
-- [ ] İlk commit
-- [x] Veritabanı tabloları yazıldı (Alembic `0001` + pgvector + RLS), **yerelde `alembic upgrade head` ile doğrulanacak**
-- [ ] CV yükleme ve metin çıkarma (PDF/DOCX)
-- [ ] Puanlama servisi (rubrik + Pydantic)
-- [ ] Sıralı tablo arayüzü
+- [x] `docker compose up -d` ile servislerin kalkması ve `curl localhost:8000/health` çıktısının `{"api":"ok","db":"ok","redis":"ok"}` olması doğrulandı
+- [x] İlk commit
+- [x] Veritabanı tabloları yazıldı (Alembic `0001` + pgvector + RLS) ve yerelde çalışıyor
+- [x] CV yükleme ve metin çıkarma: `POST /jobs/{id}/candidates` (toplu), `parser.py` (PDF/DOCX), Supabase Storage yükleme. Yerelde doğrulandı (DOCX yükleme + metin çıkarma çalışıyor)
+- [x] İlan uç noktaları: `POST/GET /jobs`, `GET /jobs/{id}`
+- [x] Yerelde doğrulama: ilan oluştur, CV yükle, çıkarılan metni kontrol et (tarayıcı arayüzü üzerinden)
+- [x] Puanlama servisi (rubrik + Pydantic, Gemini): `services/scoring.py`, `POST /jobs/{id}/score`, `GET /jobs/{id}/ranking`, `PUT /jobs/{id}/criteria`. Otomatik testler sahte LLM istemcisiyle; gerçek Gemini çağrısı yerelde çalışıyor
+- [x] İlk arayüz (`frontend/`): ilan oluşturma, CV seçip yükleme, aday listesi ve çıkarılan metni gösterme. Tarayıcıda çalışıyor
+- [x] Arayüzde kriter girişi + "Puanla" düğmesi + sıralı tablo (`CriteriaSection.tsx`, `RankingSection.tsx`, `lib/api.ts`; `npx tsc --noEmit` ve `npm run build` ile doğrulandı)
 
 ### Aşama 2: Sürüm 2
 
-- [ ] Özelleştirilebilir kriter ve ağırlıklar
-- [ ] Gerekçe gösterimi
-- [ ] Celery + Redis ile toplu işleme
-- [ ] Embedding ile ön sıralama
-- [ ] Sert filtreler
+- [x] Özelleştirilebilir kriter ve ağırlıklar (`PUT /jobs/{id}/criteria` + arayüz formu)
+- [x] Gerekçe gösterimi (`GET /jobs/{id}/ranking` + açılır kriter puanı satırları)
+- [x] Celery + Redis ile toplu işleme
+  - [x] Yüklenen CV'lerin metnini worker'da çıkarma; `/runs/{id}` ile ilerleme durumu
+  - [x] Gemini puanlamasını worker'a taşıma; ilerleme durumu ve arayüz takibi
+  - [x] Taranmış PDF'ler için Gemini OCR (`POST /jobs/{id}/ocr`, ilerleme `/runs/{id}` ile)
+- [x] Sert filtreler (`required = True` kriterlerde 3/5 altı puan alan adaylar sıralama dışında kalır)
+- [x] Embedding ön sıralama (`multilingual-e5-base`, pgvector cosine distance; aday kuyruğu benzerliğe göre)
 
 ### Aşama 3: Sürüm 3
 
-- [ ] PII maskeleme
-- [ ] Değerlendirme metrikleri
-- [ ] CSV dışa aktarma
-- [ ] Kullanıcı girişi (Supabase Auth) + RLS
-- [ ] GitHub Actions CI
+- [x] PII maskeleme (`masked_text`; regex + spaCy kişi adı algılama; embedding ve puanlamaya maskeli metin gider)
+- [x] Değerlendirme metriği (`eval/evaluate.py`; insan sırası/model puanı için Spearman rho ve eşit sıralarda ortalama rank)
+- [x] CSV dışa aktarma (sıralama ve kriter gerekçeleri; spreadsheet formül enjeksiyonuna karşı hücre kaçışı)
+- [x] Kullanıcı girişi (Supabase Auth) + RLS (token doğrulama, `authenticated` DB rolü ve transaction JWT claim'i)
+- [x] GitHub Actions CI (backend pytest, TypeScript denetimi, Next.js build)
 
 ### Aşama 4: Portfolyo cilası
 
-- [ ] Sentetik CV veri seti (gerçek CV kullanılmayacak)
-- [ ] Değerlendirme: insan sıralaması ile sistem sıralamasının karşılaştırılması (ör. Spearman korelasyonu)
-- [ ] Güçlü README: mimari diyagram, ekran görüntüleri, kısa demo videosu
-- [ ] KVKK/GDPR ve etik bölümü
-- [ ] Canlı demo yayını (Vercel + Railway/Render)
+- [x] Sentetik CV veri seti: altı DOCX, ilan metni, insan sıralaması ve tekrar üretim betiği
+- [ ] Sentetik setle gerçek puanlama çıktısı üretip insan sıralamasıyla Spearman karşılaştırması (yerel uygulamada çalıştırma bekliyor)
+- [x] README mimari diyagramı, kurulum, demo akışı ve sınırlılıklar
+- [x] Aday/ilan silme uçları ve depolama temizliği; silme başarısızsa DB kaydını koruma
+- [x] Yükleme öncesi veri bildirimi, ayrıntılı gizlilik/silme sayfası ve onaylı silme kontrolleri
+- [x] Arayüz görsel yenilemesi (giriş, çalışma alanı, ilan ve aday değerlendirme)
+- [x] Sentetik CV ile yerel uçtan uca API doğrulaması (ilan, Storage, Celery, metin, embedding, Gemini, CSV, silme)
+- [ ] README ekran görüntüleri ve kısa demo videosu
+- [x] KVKK/GDPR ilkeleri ve etik sınırlar README'de belgelendi (uyumluluk iddiası değildir)
+- [x] Canlı demo için servis/env/migration rehberi: [`docs/deployment.md`](docs/deployment.md)
+- [x] Kısıtlı demo erişimi: kayıt UI ayarı, Supabase signup kapatma rehberi ve backend kullanıcı UUID allowlist'i
+- [ ] Canlı demo yayını (Vercel + API/worker hostu; hosting seçimi ve hesap yapılandırması bekliyor)
 
 ---
 
@@ -217,11 +247,30 @@ cv-ranker/
 
 ## 12. Teknik Notlar ve Bilinen Konular
 
-- **Supabase anahtarları:** Yeni CLI sürümü `service_role`/`anon` yerine **Secret** (`sb_secret_...`) ve **Publishable** (`sb_publishable_...`) anahtarlarını veriyor. Backend `SUPABASE_SERVICE_KEY` için Secret'ı, frontend Publishable'ı kullanacak.
+- **Zorunlu eğitim şartları:** Mevcut eşik, ilgili bölüm mezuniyetlerini kendiliğinden kapsamıyor (ör. mühendislik şartında Bilgisayar Programcılığı). Bölüm eşdeğerliği/taksonomisi ve sentetik örneklerle değerlendirme daha sonra geliştirilecek.
+- **Embedding modeli:** `intfloat/multilingual-e5-base` worker'da ilk kullanımda indirilir; Docker `embedding-cache` volume'u model dosyalarını sonraki çalıştırmalar için saklar. Puanlama düğmesi eski CV'lerdeki eksik vektörleri de kuyruğa alıp tamamlar.
+
+- **Supabase anahtarları:** Yeni CLI sürümü `service_role`/`anon` yerine **Secret** (`sb_secret_...`) ve **Publishable** (`sb_publishable_...`) anahtarlarını gösteriyor. **Yerel Storage `sb_secret_...` anahtarını reddeder** (`StorageApiError 403: Invalid Compact JWS`, doğrulandı). Yerelde `SUPABASE_SERVICE_KEY` için JWT biçimli service_role anahtarı kullanılır: `supabase/.temp/start-secrets/*/env/docker.env` içindeki `SUPABASE_SERVICE_ROLE_KEY` (yalnızca yerel demo anahtarı). Bulut projesinde `sb_secret_...` kullanılabilir.
 - **Sanal ortam konumu:** Docker imajında `.venv` `/opt/venv` içinde tutuluyor. `./backend` klasörü `/app` üzerine bağlandığı için `/app/.venv` kullanılsaydı eziliyordu.
 - **Docker'dan Supabase'e erişim:** Konteynerler yerel Supabase'e `host.docker.internal` üzerinden bağlanıyor (Linux için `extra_hosts: host-gateway` gerekli).
 - **Celery uyarısı:** Worker root olarak çalıştığı için güvenlik uyarısı veriyor. Geliştirmede zararsız, canlıya çıkarken root olmayan kullanıcıya geçilecek.
-- **Celery concurrency:** Varsayılan 20 süreç geliştirme için fazla. `--concurrency=2` ile sınırlanacak.
+- **Celery concurrency:** Worker `--concurrency=2` ile sınırlı; işler `worker_prefetch_multiplier=1` ile worker'lara birer birer dağıtılır.
+- **Auth geçişi:** API artık her istekte Supabase Auth erişim token'ını doğrular ve DB transaction'ında `authenticated` rolü + JWT claim'i kurar. `0002_authenticated_rls_grants.py` migration'ını uygulamak gerekir. Sabit yerel kullanıcı UUID'si ile oluşturulan eski kayıtlar yeni Auth kullanıcılarına taşınmaz.
+- **PII kapsamı:** Maskeleme regex ve spaCy çok dilli NER ile e-posta, Türk cep telefonu, geçerli checksum T.C. kimlik no ve kişi adlarını bulmaya çalışır; eksiksiz anonimleştirme sağlamaz. OCR metin çıkarımı için orijinal taranmış PDF Gemini'ye gönderilir; maskeleme çıkarılan metne sonradan uygulanır.
+- **Değerlendirme:** `eval/evaluate.py` insan sırası ile model puanı arasındaki Spearman korelasyonunu hesaplar. Yüksek korelasyon tek başına adalet veya işe alım kalitesi kanıtı değildir.
+- **Aday durumları:** `uploaded → processing → needs_ocr | embedded | parsed → ocr_processing | embedding → scoring → scored | filtered`. Taranmış PDF `needs_ocr`; zorunlu kriter eşiğini geçemeyen aday `filtered` olur. Embedding hatasında puanlama yine devam eder.
+- **Yükleme hatası teşhisi (28 Kasım):** `SUPABASE_SERVICE_KEY` boşken ilan oluşturma çalışır (yalnızca DB gerekir) ama CV yükleme her dosyayı `failed` yapar (`supabase_key is required`). Artık ayar eksikse `503` ve net mesaj dönüyor. `.env` değişince `docker compose restart` yetmez, `docker compose up -d` gerekir (env_file konteyner oluşturulurken okunur).
+- **Bucket önbelleği:** `_ensure_bucket` eskiden `lru_cache` ile ilk hatayı sonsuza dek hatırlıyordu; artık yalnızca başarıda önbelleğe alıyor.
+- **`.gitignore` tuzağı:** `lib/` kuralı `frontend/lib/api.ts` dosyasını da gizliyordu; `/lib/` olarak sabitlendi. İlk commit'ten önce `git status` ile `frontend/lib/api.ts` görünüyor mu kontrol et.
+- **Puanlama modeli ve zaman aşımı (29 Kasım):** `gemini-3.8-flash` ve `gemini-3.7-flash` Interactions API üzerinden ücretsiz katmanda yoğun dönemlerde `APITimeoutError` (client-side, `httpx2.ReadTimeout`) fırlatıyor — SDK'nın `HttpRetryOptions` yalnızca HTTP status-code bazlı hatalar için çalışır, transport-level timeout'u yakalamaz. **Kalıcı çözüm:** varsayılan model `gemini-3.5-flash-lite` olarak değiştirildi (~1-2 s/CV); `config.py`'de `scoring_model` ve `scoring_request_timeout_s` ayarları (her ikisi de `.env` ile geçersiz kılınabilir); `get_llm_client()` içindeki retry attempts 4→3'e indirildi. Daha yetenekli bir model gerekirse `.env`'e `SCORING_MODEL=gemini-3.8-flash` yazıp `docker compose up -d` yapmak yeterli.
+- **NUL karakteri:** PostgreSQL `text` alanı `\x00` kabul etmez; `parser._clean` bunları siler.
+- **Dosya sınırları:** yalnızca `.pdf` ve `.docx`, dosya başına en fazla 10 MB (`MAX_UPLOAD_MB`). Bir dosya bozuksa o aday `failed` olur, diğerleri devam eder.
+- **Storage bucket:** `cvs` adlı özel bucket ilk yüklemede otomatik oluşturulur (yalnızca başarıda önbelleğe alınır).
+- **PyMuPDF:** `import fitz` yerine `import pymupdf` kullanılıyor (`fitz` adı kullanımdan kalkıyor).
+- **`.env` güvenliği:** `.gitignore`'da, ama proje klasörünü zip'leyip paylaşırken `.env` içeride kalıyor. API anahtarı girdiysen paylaşmadan önce sil.
+- **CORS:** İzin verilen frontend origin'leri `CORS_ORIGINS` ayarıyla verilir. Yerel varsayılan `localhost:3000`; dağıtımda canlı frontend URL'si eklenmeli.
+- **Frontend çalıştırma:** Next.js Docker dışında, host'ta `npm run dev` ile çalışıyor (geliştirmede daha hızlı). Backend adresi `frontend/.env.local` içindeki `NEXT_PUBLIC_API_URL` ile verilir (varsayılan `http://localhost:8000`).
+- **API tipleri:** Şimdilik `frontend/lib/api.ts` içinde elle yazılı (3-4 küçük tip). Tip sayısı artınca `openapi-typescript` ile otomatik üretilecek.
 - **Ağ güvenliği:** Yerel Supabase servisleri `0.0.0.0`'a bağlanıyor. Ortak ağlarda `supabase stop` ile kapatılmalı.
 
 ---
@@ -230,15 +279,15 @@ cv-ranker/
 
 1. ~~İşletim sistemi~~ → Linux (netleşti)
 2. ~~Supabase hesabı mı, yerel mi?~~ → Önce yerel Supabase CLI (netleşti)
-3. Python ve TypeScript deneyim seviyesi nedir? (kod açıklamalarının detayı buna göre ayarlanacak)
+3. ~~Python ve TypeScript deneyim seviyesi~~ → Python iyi, TypeScript hiç yok (bkz. bölüm 8b)
 
 ---
 
 ## 14. Sıradaki Adım
 
-1. `curl localhost:8000/health` çıktısını doğrulamak, ilk commit'i atmak, GitHub deposunu oluşturmak.
-2. `docker compose exec backend alembic upgrade head` ile migration'ı uygulamak ve tabloları doğrulamak.
-3. **Aşama 1, adım 3:** CV yükleme (Supabase Storage) ve PDF/DOCX metin çıkarma servisi.
+Aşama 4'ün tek-CV uçtan uca API akışı doğrulandı: sentetik DOCX Storage'a yüklendi, worker metin çıkardı ve embedding hazırladı, Gemini puanladı, CSV üretildi ve test ilanı/dosyası silindi. Backend testleri (33) ve frontend typecheck/build de geçti. Kalan doğrulama: altı CV ile Spearman karşılaştırması ve ayrı bir hesapla RLS; ardından ekran görüntüsü/demo videosu ve hosting yapılandırması.
+
+Her adım küçük parçalarla ve Python karşılaştırmalı anlatılır (bkz. bölüm 8b).
 
 ---
 
@@ -246,13 +295,19 @@ cv-ranker/
 
 | Karar | Seçim | Gerekçe |
 | --- | --- | --- |
+| LLM sağlayıcı | Google Gemini (Claude'dan geçildi, 29 Kasım) | Kullanıcı tercihi; puanlama mantığı sağlayıcıdan bağımsız, yalnızca `services/scoring.py` içindeki çağrı değişti |
 | Backend | Python + FastAPI | AI ve belge işleme kütüphaneleri için en uygun ekosistem |
 | Frontend | Next.js | Kullanıcı tercihi |
 | Veritabanı | Supabase | Postgres, pgvector, Auth ve Storage tek serviste |
 | Supabase kurulumu | Yerel CLI ile başla | Hesap ve internet bağımlılığı olmadan geliştirme, sonra buluta taşınabilir |
-| OCR | Claude PDF/görsel girişi | Ek kurulum yok, Türkçe karakterlerde daha başarılı |
+| OCR | Gemini PDF/görsel girişi | Ek kurulum yok, Türkçe karakterlerde daha başarılı |
 | Embedding | multilingual-e5 (yerel) | Türkçe destek, ücretsiz, veri dışarı çıkmaz |
 | Kuyruk | Celery + Redis | Toplu işleme için |
 | İşletim sistemi | Linux (Pop!_OS) | Geliştirme doğrudan yerelde, WSL2 gerekmez |
 | IDE | VS Code | İki dili de iyi destekler, ücretsiz, yaygın |
 | Backend çalıştırma | Docker Compose içinde | Backend, worker ve Redis tek komutla kalkar, ortam farkı olmaz |
+| Frontend anlatımı | Python karşılaştırmalı, küçük adımlar | TypeScript deneyimi yok; tipler OpenAPI'dan otomatik üretilecek |
+| CV işleme (MVP) | İstek içinde senkron | Önce çalışan akış; 800 CV ölçeği için Aşama 2'de Celery'ye taşınacak |
+| Kullanıcı kimliği (MVP) | Sabit geliştirme kullanıcısı | Auth Aşama 3'te; `owner_id` süzmesi baştan kodda, geçiş tek fonksiyon |
+| Frontend zamanlaması | Backend bitmeden, minimal arayüz | Swagger ile dosya yükleme anlaşılmadı; arayüz test aracı da oluyor |
+| Paket yöneticisi | npm (pnpm değil) | TypeScript bilmeyen için tek kurulum adımı az |

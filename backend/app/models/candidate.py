@@ -24,7 +24,7 @@ class Candidate(Base):
     )
     file_path: Mapped[str] = mapped_column(Text)  # Supabase Storage yolu
     original_filename: Mapped[str] = mapped_column(Text)
-    # uploaded -> parsed -> extracted -> embedded -> scored | failed
+    # uploaded -> processing -> parsed | needs_ocr -> ocr_processing -> parsed -> scoring -> scored | filtered
     status: Mapped[str] = mapped_column(Text, server_default="uploaded", index=True)
     error: Mapped[str | None] = mapped_column(Text)
     raw_text: Mapped[str | None] = mapped_column(Text)

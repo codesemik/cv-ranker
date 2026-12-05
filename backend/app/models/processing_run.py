@@ -9,7 +9,7 @@ from app.models.base import Base
 
 
 class ProcessingRun(Base):
-    """Bir toplu yükleme: kaç CV geldi, kaçı bitti, kaçı hata aldı."""
+    """Toplu CV yükleme veya puanlama işinin ilerleme sayaçları."""
 
     __tablename__ = "processing_runs"
 

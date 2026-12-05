@@ -25,5 +25,5 @@ class Score(Base):
     criterion_scores: Mapped[list] = mapped_column(JSONB)
     total_score: Mapped[float] = mapped_column(Numeric(5, 2), index=True)
     rationale: Mapped[str | None] = mapped_column(Text)  # genel özet gerekçe
-    model: Mapped[str | None] = mapped_column(Text)  # hangi Claude modeli puanladı
+    model: Mapped[str | None] = mapped_column(Text)  # hangi LLM modeli puanladı
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
