@@ -147,7 +147,7 @@ Demo yalnızca senin hesabına açık olacak şekilde yapılandırılabilir: Sup
 
 Vercel, API/worker hostu, Supabase ve Redis ayarları için dağıtım kontrol listesi [`docs/deployment.md`](docs/deployment.md) dosyasında. Dağıtım adımları henüz tamamlanmadığı için şu anda canlı demo bağlantısı bulunmuyor.
 
-[Demo video](https://youtu.be/4nPI_1KhXuk)
+[Demo video](https://youtu.be/rweoNIG47BY)
 
 ## Depo yapısı
 
